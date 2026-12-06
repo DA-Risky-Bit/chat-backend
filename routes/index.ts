@@ -14,9 +14,9 @@ var HISTORY = [
 ];
 
 const DMS = [
-  { "id": 0, "name": "Thomas Berger", "desc": "IT-Security", "status": "online" },
-  { "id": 1, "name": "Sabine Gruber", "desc": "Personal", "status": "online" },
-  { "id": 2, "name": "Maria Huber", "desc": "PR", "status": "online" }
+  { "id": 0, "name": "Thomas Berger", "description": "IT-Security", "is_active": true },
+  { "id": 1, "name": "Sabine Gruber", "description": "Personal", "is_active": true },
+  { "id": 2, "name": "Maria Huber", "description": "PR", "is_active": true }
 ];
 
 // Debug for TOFT
@@ -125,13 +125,31 @@ router.delete("/api/chat/history", async function (req: Request, res: Response) 
 });
 
 router.post("/api/chat/dms", function (req: Request, res: Response) {
-  res.json(DMS);
+  pool.query('SELECT id, name, is_active FROM persona', (err, result) => {
+    if (err) {
+      console.error('Error executing query', err.stack);
+      res.status(500).json({ error: 'Internal server error' });
+      return;
+    }
+
+    const DMS = result.rows;
+    res.json(DMS);
+  });
 });
 
 router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
   const id = req.params.id[0];
 
-  res.json(DMS.at(parseInt(id)));
+  pool.query('SELECT id, name, description, is_active FROM persona WHERE id = $1', [id], (err, result) => {
+    if (err) {
+      console.error('Error executing query', err.stack);
+      res.status(500).json({ error: 'Internal server error' });
+      return;
+    }
+
+    const DMS = result.rows;
+    res.json(DMS);
+  });
 });
 
 export default router;
