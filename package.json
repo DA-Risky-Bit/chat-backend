@@ -3,9 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "start": "node ./bin/www",
+    "dev": "tsx watch ./bin/www.ts",
+    "start": "node dist/bin/www.js",
+    "build": "tsc",
     "lint": "oxlint",
-    "lint:fix": "oxlint --fix"
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
   },
   "dependencies": {
     "cookie-parser": "~1.4.4",
@@ -13,9 +17,20 @@
     "express": "^4.22.3",
     "http-errors": "~1.6.3",
     "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.12.1"
+    "morgan": "^1.12.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "oxlint": "^1.94.0"
+    "@types/cookie-parser": "^1.4.10",
+    "@types/debug": "^4.1.13",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/morgan": "^1.9.10",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.94.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }

@@ -1,8 +1,11 @@
-var express = require('express');
-const { timeStamp, time } = require('node:console');
+import express, { Request, Response } from 'express';
+import console, { timeStamp, time } from 'node:console';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pool from '../config/db';
+
 var router = express.Router();
-const fs = require('node:fs');
-const path = require('path');
 
 var HISTORY = [
   new Map(),
@@ -19,8 +22,8 @@ const DMS = [
 // Debug for TOFT
 var thougts = new Map();
 
-/* GET Healt check. */
-router.get('/api/chat/', function (req, res, next) {
+/* GET Health check. */
+router.get('/api/chat/', function (req: Request, res: Response) {
   res.json({ message: "Chat-Backend Running" });
 });
 
@@ -34,11 +37,13 @@ API request handler for handling Local LLM Messaging.
 History handling through 'backendHistory' variable
 */
 
-router.post("/api/chat/sendMsg", async function (req, res, next) {
+router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
   console.log(req.body)
-  
+  const sessionUser = (req as any).user as { id?: number } | undefined;
+  console.log("Session User:", sessionUser);
+
   if (!req.body.message) {
-    res.status = 500;
+    res.status(500);
     res.json({ error: "Missing 'message' query parameter" });
     return;
   }
@@ -65,6 +70,7 @@ router.post("/api/chat/sendMsg", async function (req, res, next) {
     console.log(systemPrompt);
   } catch (err) {
     console.error(err);
+    return res.status(500).json({ error: "Unable to load chat prompt" });
   }
 
   HISTORY[id].set(`you:` + Date.now(), message);
@@ -87,7 +93,12 @@ router.post("/api/chat/sendMsg", async function (req, res, next) {
     }),
   });
 
-  const ollamaData = await ollamaResponse.json();
+  const ollamaData = await ollamaResponse.json() as {
+    message: {
+      content: string;
+      thinking?: string;
+    };
+  };
 
   HISTORY[id].set(`${DMS[id].name}:` + Date.now(), ollamaData.message.content);
   thougts.set(`${Date.now()}`, ollamaData.message.thinking);
@@ -95,16 +106,16 @@ router.post("/api/chat/sendMsg", async function (req, res, next) {
   res.json({ message: "Testing API Endpoint for User to AI Interaction", ollamaData });
 });
 
-router.post("/api/chat/history", function (req, res, next) {
+router.post("/api/chat/history", function (req: Request, res: Response) {
   const id = req.body.id;
 
   res.json(Array.from(HISTORY[id].entries()));
 });
 
-router.delete("/api/chat/history", async function (req, res, next) {
+router.delete("/api/chat/history", async function (req: Request, res: Response) {
   const id = req.body.id;
 
-  const logPath = path.join(__dirname, `../logs/log${Date.now()}.txt`);
+  const logPath = path.join(`/app/logs/log${Date.now()}.txt`);
   fs.writeFileSync(logPath, JSON.stringify(Array.from(HISTORY[id]), null, 2) + "\n\r Thoughts: \n\r" + JSON.stringify(Array.from(thougts), null, 2));
 
   HISTORY[id] = new Map();
@@ -113,14 +124,14 @@ router.delete("/api/chat/history", async function (req, res, next) {
   res.json("history deleted");
 });
 
-router.post("/api/chat/dms", function (req, res, next) {
+router.post("/api/chat/dms", function (req: Request, res: Response) {
   res.json(DMS);
 });
 
-router.post("/api/chat/dms/:id", function (req, res, next) {
-  const id = req.params.id;
+router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
+  const id = req.params.id[0];
 
-  res.json(DMS.at(id));
+  res.json(DMS.at(parseInt(id)));
 });
 
-module.exports = router;
+export default router;

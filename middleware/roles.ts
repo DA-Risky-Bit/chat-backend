@@ -3,4 +3,4 @@ const Role = Object.freeze({
   ADMIN: 1,
 });
 
-module.exports = { Role };
+export { Role };
