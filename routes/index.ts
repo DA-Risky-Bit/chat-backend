@@ -6,12 +6,6 @@ import pool from '../config/db';
 
 var router = express.Router();
 
-var HISTORY = [
-  new Map(),
-  new Map(),
-  new Map()
-];
-
 // Debug for TOFT
 var thougts = new Map();
 
@@ -68,8 +62,6 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
 
   const dbHistory = dbHistoryQuery.rows.map(({ role, content }) => ({ role, content }));
 
-  console.log("Database History:", dbHistory);
-
   var systemPrompt = ""
 
   try {
@@ -88,7 +80,6 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
   );
 
   const createdAt = result.rows[0].created_at;
-  console.log(`Inserted user message into database with created_at: ${createdAt}`);
 
   const ollamaResponse = await fetch("http://ollama:11434/api/chat", {
     method: "POST",
@@ -113,8 +104,6 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
     };
   };
 
-  console.log("Received response from Ollama:", ollamaData.message.content);
-
   const ollamaResult = await pool.query(
     `INSERT INTO message (conversation_id, role, content)
    VALUES ($1, $2, $3)
@@ -123,7 +112,6 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
   );
 
   const ollamaCreatedAt = ollamaResult.rows[0].created_at;
-  console.log(`Inserted assistant message into database with created_at: ${ollamaCreatedAt}`);
 
   thougts.set(`${Date.now()}`, ollamaData.message.thinking);
 
@@ -147,8 +135,6 @@ router.post("/api/chat/history", async function (req: Request, res: Response) {
         LIMIT 20
     ) t ORDER BY id;`, [conId]);
 
-  console.log("Database History:", dbHistoryQuery.rows);
-
   const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role === 'user' ? 'you' : name }:${row.created_at}`, row.content]);
 
   res.json(Array.from(dbHistory));
@@ -169,8 +155,6 @@ router.delete("/api/chat/history", async function (req: Request, res: Response) 
     ) t ORDER BY id;`, [conId]);
 
   const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role}:${row.created_at}`, row.content]);
-
-  console.log("Database History:", Array.from(dbHistory));
 
   const logPath = path.join(`/app/logs/log${Date.now()}.txt`);
   fs.writeFileSync(logPath, JSON.stringify(Array.from(dbHistory), null, 2) + "\n\r Thoughts: \n\r" + JSON.stringify(Array.from(thougts), null, 2));
