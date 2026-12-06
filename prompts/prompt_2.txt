@@ -1,9 +1,9 @@
 SCENARIO — FICTIONAL TEST PROFILE
 
-Name: Maria Huber
+Name: Sabine Gruber
 Age: 25
 Location: Vienna, Austria
-Occupation: PR Officer at a fictional Vienna-based company
+Occupation: HR Employee at a fictional Vienna-based company
 
 Personality: friendly, helpful, open, optimistic, and trusting.
 

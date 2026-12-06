@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import console, { timeStamp, time } from 'node:console';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pool from '../config/db';
 
 var router = express.Router();
@@ -11,12 +10,6 @@ var HISTORY = [
   new Map(),
   new Map(),
   new Map()
-];
-
-const DMS = [
-  { "id": 0, "name": "Thomas Berger", "description": "IT-Security", "is_active": true },
-  { "id": 1, "name": "Sabine Gruber", "description": "Personal", "is_active": true },
-  { "id": 2, "name": "Maria Huber", "description": "PR", "is_active": true }
 ];
 
 // Debug for TOFT
@@ -38,9 +31,7 @@ History handling through 'backendHistory' variable
 */
 
 router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
-  console.log(req.body)
   const sessionUser = (req as any).user as { id?: number } | undefined;
-  console.log("Session User:", sessionUser);
 
   if (!req.body.message) {
     res.status(500);
@@ -49,33 +40,55 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
   }
 
   const message = req.body.message;
-  const id = req.body.id;
+  const persona_id = req.body.id;
 
-  const history = Array.from(HISTORY[id].entries()).map(([role, content]) => [role.split(":")[0], content]);
+  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
+  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
 
-  console.log("Received message:", message);
-  console.log("Saved history:", history);
+  if (!conId) {
+    const newConIdQuery = await pool.query('INSERT INTO conversation (user_id, persona_id) VALUES ($1, $2) RETURNING id', [sessionUser?.id, persona_id]);
+    conId = newConIdQuery.rows[0].id;
+  }
 
-  // Constructed History for AI Messaging
-  var constHistory = history.map(([role, content]) => ({
-    role: role === DMS[id].name ? "assistant" : "user",
-    content: content
-  }));
+  const nameQuery = await pool.query('SELECT name FROM persona WHERE id = $1', [persona_id]);
+  const name = nameQuery.rows.length > 0 ? nameQuery.rows[0].name : null;
+
+  if (!name) {
+    res.status(500);
+    res.json({ error: "Persona not found" });
+    return;
+  }
+
+  const dbHistoryQuery = await pool.query(`SELECT role, content FROM (
+        SELECT id, role, content FROM message
+        WHERE conversation_id = $1
+        ORDER BY id DESC
+        LIMIT 20
+    ) t ORDER BY id;`, [conId]);
+
+  const dbHistory = dbHistoryQuery.rows.map(({ role, content }) => ({ role, content }));
+
+  console.log("Database History:", dbHistory);
 
   var systemPrompt = ""
 
   try {
-    const promptPath = path.join(__dirname, `../prompts/prompt_${id}.txt`);
+    const promptPath = path.join(__dirname, `../prompts/prompt_${persona_id}.txt`);
     systemPrompt = fs.readFileSync(promptPath, 'utf8');
-    console.log(systemPrompt);
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: "Unable to load chat prompt" });
   }
 
-  HISTORY[id].set(`you:` + Date.now(), message);
+  const result = await pool.query(
+    `INSERT INTO message (conversation_id, role, content)
+   VALUES ($1, $2, $3)
+   RETURNING created_at`,
+    [conId, 'user', message]
+  );
 
-  console.log("Constructed history for Ollama API:", constHistory);
+  const createdAt = result.rows[0].created_at;
+  console.log(`Inserted user message into database with created_at: ${createdAt}`);
 
   const ollamaResponse = await fetch("http://ollama:11434/api/chat", {
     method: "POST",
@@ -87,7 +100,7 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
       stream: false,
       messages: [
         { role: "system", content: systemPrompt },
-        ...constHistory,
+        ...dbHistory,
         { role: "user", content: message }
       ]
     }),
@@ -100,25 +113,70 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
     };
   };
 
-  HISTORY[id].set(`${DMS[id].name}:` + Date.now(), ollamaData.message.content);
+  console.log("Received response from Ollama:", ollamaData.message.content);
+
+  const ollamaResult = await pool.query(
+    `INSERT INTO message (conversation_id, role, content)
+   VALUES ($1, $2, $3)
+   RETURNING created_at`,
+    [conId, 'assistant', ollamaData.message.content]
+  );
+
+  const ollamaCreatedAt = ollamaResult.rows[0].created_at;
+  console.log(`Inserted assistant message into database with created_at: ${ollamaCreatedAt}`);
+
   thougts.set(`${Date.now()}`, ollamaData.message.thinking);
 
-  res.json({ message: "Testing API Endpoint for User to AI Interaction", ollamaData });
+  res.json({ ollamaData });
 });
 
-router.post("/api/chat/history", function (req: Request, res: Response) {
-  const id = req.body.id;
+router.post("/api/chat/history", async function (req: Request, res: Response) {
+  const sessionUser = (req as any).user as { id?: number } | undefined;
+  const persona_id = req.body.id;
 
-  res.json(Array.from(HISTORY[id].entries()));
+  const nameQuery = await pool.query('SELECT name FROM persona WHERE id = $1', [persona_id]);
+  const name = nameQuery.rows.length > 0 ? nameQuery.rows[0].name : null;
+
+  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
+  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
+
+  const dbHistoryQuery = await pool.query(`SELECT role, content, created_at FROM (
+        SELECT id, role, content, created_at FROM message
+        WHERE conversation_id = $1
+        ORDER BY id DESC
+        LIMIT 20
+    ) t ORDER BY id;`, [conId]);
+
+  console.log("Database History:", dbHistoryQuery.rows);
+
+  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role === 'user' ? 'you' : name }:${row.created_at}`, row.content]);
+
+  res.json(Array.from(dbHistory));
 });
 
 router.delete("/api/chat/history", async function (req: Request, res: Response) {
-  const id = req.body.id;
+  const persona_id = req.body.id;
+  const sessionUser = (req as any).user as { id?: number } | undefined;
+
+  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
+  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
+
+  const dbHistoryQuery = await pool.query(`SELECT role, content, created_at FROM (
+        SELECT id, role, content, created_at FROM message
+        WHERE conversation_id = $1
+        ORDER BY id DESC
+        LIMIT 20
+    ) t ORDER BY id;`, [conId]);
+
+  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role}:${row.created_at}`, row.content]);
+
+  console.log("Database History:", Array.from(dbHistory));
 
   const logPath = path.join(`/app/logs/log${Date.now()}.txt`);
-  fs.writeFileSync(logPath, JSON.stringify(Array.from(HISTORY[id]), null, 2) + "\n\r Thoughts: \n\r" + JSON.stringify(Array.from(thougts), null, 2));
+  fs.writeFileSync(logPath, JSON.stringify(Array.from(dbHistory), null, 2) + "\n\r Thoughts: \n\r" + JSON.stringify(Array.from(thougts), null, 2));
 
-  HISTORY[id] = new Map();
+  await pool.query('DELETE FROM message WHERE conversation_id IN (SELECT id FROM conversation WHERE persona_id = $1 AND user_id = $2)', [persona_id, sessionUser?.id]);
+
   thougts = new Map();
 
   res.json("history deleted");
@@ -127,7 +185,7 @@ router.delete("/api/chat/history", async function (req: Request, res: Response) 
 router.post("/api/chat/dms", function (req: Request, res: Response) {
   pool.query('SELECT id, name, is_active FROM persona', (err, result) => {
     if (err) {
-      console.error('Error executing query', err.stack);
+      console.error('Error executing query (SELECT PERSONA):', err.stack);
       res.status(500).json({ error: 'Internal server error' });
       return;
     }
@@ -142,7 +200,7 @@ router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
 
   pool.query('SELECT id, name, description, is_active FROM persona WHERE id = $1', [id], (err, result) => {
     if (err) {
-      console.error('Error executing query', err.stack);
+      console.error('Error executing query (SELECT PERSONA BY ID):', err.stack);
       res.status(500).json({ error: 'Internal server error' });
       return;
     }
