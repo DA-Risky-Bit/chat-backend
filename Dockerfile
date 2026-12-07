@@ -24,6 +24,7 @@ WORKDIR /app
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build-env /app/dist ./dist
 COPY --from=build-env /app/prompts ./dist/prompts
+COPY --from=build-env /app/pfp ./dist/pfp
 COPY package.json ./
 
 CMD ["npm", "run", "start"]

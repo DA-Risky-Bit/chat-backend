@@ -167,7 +167,7 @@ router.delete("/api/chat/history", async function (req: Request, res: Response) 
 });
 
 router.post("/api/chat/dms", function (req: Request, res: Response) {
-  pool.query('SELECT id, name, is_active FROM persona', (err, result) => {
+  pool.query('SELECT id, name, description, is_active FROM persona', (err, result) => {
     if (err) {
       console.error('Error executing query (SELECT PERSONA):', err.stack);
       res.status(500).json({ error: 'Internal server error' });
@@ -176,9 +176,10 @@ router.post("/api/chat/dms", function (req: Request, res: Response) {
 
     const DMS = result.rows;
 
-    res.json(DMS.map(({ id, name, is_active }) => ({
+    res.json(DMS.map(({ id, name, description, is_active }) => ({
       id,
       name,
+      description,
       is_active,
       pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
     })));
@@ -196,12 +197,35 @@ router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
     }
 
     const DMS = result.rows;
-    
-    res.json(DMS.map(({ id, name, is_active }) => ({
+
+    res.json(DMS.map(({ id, name, description, is_active }) => ({
       id,
       name,
+      description,
       is_active,
       pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
+    })));
+  });
+});
+
+router.post("/api/chat/dms/details/:id", function (req: Request, res: Response) {
+  const id = req.params.id[0];
+
+  pool.query('SELECT id, job_title, biography, contact_info, timezone FROM persona WHERE id = $1', [id], (err, result) => {
+    if (err) {
+      console.error('Error executing query (SELECT PERSONA DETAILS BY ID):', err.stack);
+      res.status(500).json({ error: 'Internal server error' });
+      return;
+    }
+
+    const DMS = result.rows;
+
+    res.json(DMS.map(({ id, job_title, biography, contact_info, timezone }) => ({
+      id,
+      job_title,
+      biography,
+      contact_info,
+      timezone
     })));
   });
 });
