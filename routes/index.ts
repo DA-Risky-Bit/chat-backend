@@ -135,7 +135,7 @@ router.post("/api/chat/history", async function (req: Request, res: Response) {
         LIMIT 20
     ) t ORDER BY id;`, [conId]);
 
-  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role === 'user' ? 'you' : name }:${row.created_at}`, row.content]);
+  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role === 'user' ? 'you' : name}:${row.created_at}`, row.content]);
 
   res.json(Array.from(dbHistory));
 });
@@ -175,7 +175,13 @@ router.post("/api/chat/dms", function (req: Request, res: Response) {
     }
 
     const DMS = result.rows;
-    res.json(DMS);
+
+    res.json(DMS.map(({ id, name, is_active }) => ({
+      id,
+      name,
+      is_active,
+      pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
+    })));
   });
 });
 
@@ -190,7 +196,13 @@ router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
     }
 
     const DMS = result.rows;
-    res.json(DMS);
+    
+    res.json(DMS.map(({ id, name, is_active }) => ({
+      id,
+      name,
+      is_active,
+      pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
+    })));
   });
 });
 
