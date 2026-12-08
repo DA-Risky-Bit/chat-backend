@@ -1,8 +1,9 @@
 import express, { Request, Response } from 'express';
-import console, { timeStamp, time } from 'node:console';
+import console, { timeStamp, time, log } from 'node:console';
 import fs from 'node:fs';
 import path from 'node:path';
 import pool from '../config/db';
+import { login } from '../controllers/auth';
 
 var router = express.Router();
 
@@ -229,5 +230,7 @@ router.post("/api/chat/dms/details/:id", function (req: Request, res: Response) 
     })));
   });
 });
+
+router.post("/api/chat/login", login);
 
 export default router;
