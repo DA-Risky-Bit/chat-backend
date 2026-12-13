@@ -45,3 +45,18 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
         return next(error);
     }
 };
+
+export const checkLoggedIn = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const chat_user = (req as any).chat_user;
+
+        if (!chat_user) {
+            return res.status(401).json({ 'message': 'not logged in' })
+        }
+
+        return res.status(200).json({ 'message': 'already logged in' });
+    } catch (error) {
+        // Pass unexpected/server errors to global middleware
+        return next(error);
+    }
+};

@@ -3,7 +3,7 @@ import console, { timeStamp, time, log } from 'node:console';
 import fs from 'node:fs';
 import path from 'node:path';
 import pool from '../config/db';
-import { login } from '../controllers/auth';
+import { checkLoggedIn, login } from '../controllers/auth';
 
 var router = express.Router();
 
@@ -26,7 +26,9 @@ History handling through 'backendHistory' variable
 */
 
 router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
-  const sessionUser = (req as any).user as { id?: number } | undefined;
+  const sessionUser = (req as any).chat_user as { id?: number } | undefined;
+
+  console.log("chat_user:", sessionUser)
 
   if (!req.body.message) {
     res.status(500);
@@ -120,7 +122,7 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
 });
 
 router.post("/api/chat/history", async function (req: Request, res: Response) {
-  const sessionUser = (req as any).user as { id?: number } | undefined;
+  const sessionUser = (req as any).chat_user as { id?: number } | undefined;
   const persona_id = req.body.id;
 
   const nameQuery = await pool.query('SELECT name FROM persona WHERE id = $1', [persona_id]);
@@ -142,7 +144,7 @@ router.post("/api/chat/history", async function (req: Request, res: Response) {
 });
 
 router.delete("/api/chat/history", async function (req: Request, res: Response) {
-  const persona_id = req.body.id;
+  const persona_id = req.body.chat_user;
   const sessionUser = (req as any).user as { id?: number } | undefined;
 
   const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
@@ -232,5 +234,7 @@ router.post("/api/chat/dms/details/:id", function (req: Request, res: Response) 
 });
 
 router.post("/api/chat/login", login);
+
+router.get("/api/chat/loggedIn", checkLoggedIn);
 
 export default router;
