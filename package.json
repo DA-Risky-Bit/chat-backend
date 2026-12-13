@@ -18,6 +18,7 @@
     "http-errors": "~1.6.3",
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.12.1",
+    "ollama": "^0.6.4",
     "pg": "^8.23.1"
   },
   "devDependencies": {

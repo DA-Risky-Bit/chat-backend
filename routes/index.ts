@@ -4,6 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pool from '../config/db';
 import { checkLoggedIn, login } from '../controllers/auth';
+import { Ollama } from 'ollama';
+import { getConId, getName, insertMessage, loadHistory } from '../services/db';
+
+const ollama = new Ollama({
+  host: 'http://ollama:11434',
+});
+const MODEL = 'rb_qwen';
 
 var router = express.Router();
 
@@ -26,44 +33,40 @@ History handling through 'backendHistory' variable
 */
 
 router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
-  const sessionUser = (req as any).chat_user as { id?: number } | undefined;
+  const chatUser = (req as any).chat_user as { id: number } | undefined;
 
-  console.log("chat_user:", sessionUser)
-
-  if (!req.body.message) {
-    res.status(500);
-    res.json({ error: "Missing 'message' query parameter" });
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
     return;
   }
 
-  const message = req.body.message;
-  const persona_id = req.body.id;
-
-  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
-  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
-
-  if (!conId) {
-    const newConIdQuery = await pool.query('INSERT INTO conversation (user_id, persona_id) VALUES ($1, $2) RETURNING id', [sessionUser?.id, persona_id]);
-    conId = newConIdQuery.rows[0].id;
+  if (!req.body.message) {
+    res.status(500);
+    res.json({ error: "Missing 'message' parameter" });
+    return;
   }
 
-  const nameQuery = await pool.query('SELECT name FROM persona WHERE id = $1', [persona_id]);
-  const name = nameQuery.rows.length > 0 ? nameQuery.rows[0].name : null;
+  // load constants for future use
+  const message = req.body.message;
+  const persona_id = Number(req.body.id);
+  if (!Number.isInteger(persona_id) || persona_id <= 0) {
+    res.status(400);
+    res.json({ error: "Invalid persona ID" });
+    return;
+  }
+
+  const name = await getName(persona_id);
 
   if (!name) {
-    res.status(500);
+    res.status(404);
     res.json({ error: "Persona not found" });
     return;
   }
 
-  const dbHistoryQuery = await pool.query(`SELECT role, content FROM (
-        SELECT id, role, content FROM message
-        WHERE conversation_id = $1
-        ORDER BY id DESC
-        LIMIT 20
-    ) t ORDER BY id;`, [conId]);
+  const conId = await getConId(chatUser.id, persona_id);
 
-  const dbHistory = dbHistoryQuery.rows.map(({ role, content }) => ({ role, content }));
+  const dbHistory = await loadHistory(conId, false);
 
   var systemPrompt = ""
 
@@ -75,46 +78,25 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
     return res.status(500).json({ error: "Unable to load chat prompt" });
   }
 
-  const result = await pool.query(
-    `INSERT INTO message (conversation_id, role, content)
-   VALUES ($1, $2, $3)
-   RETURNING created_at`,
-    [conId, 'user', message]
-  );
+  if (!insertMessage(conId, 'user', message)) {
+    return res.status(500).json({ error: "Unable to load message into history" });
+  }
 
-  const createdAt = result.rows[0].created_at;
-
-  const ollamaResponse = await fetch("http://ollama:11434/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "rb_qwen",
-      stream: false,
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...dbHistory,
-        { role: "user", content: message }
-      ]
-    }),
+  const ollamaData = await ollama.chat({
+    model: MODEL,
+    stream: false,
+    messages: [
+      { role: "system", content: systemPrompt },
+      ...dbHistory,
+      { role: "user", content: message }
+    ]
   });
 
-  const ollamaData = await ollamaResponse.json() as {
-    message: {
-      content: string;
-      thinking?: string;
-    };
-  };
+  console.log(ollamaData);
 
-  const ollamaResult = await pool.query(
-    `INSERT INTO message (conversation_id, role, content)
-   VALUES ($1, $2, $3)
-   RETURNING created_at`,
-    [conId, 'assistant', ollamaData.message.content]
-  );
-
-  const ollamaCreatedAt = ollamaResult.rows[0].created_at;
+  if (!insertMessage(conId, 'assistant', ollamaData.message.content)) {
+    return res.status(500).json({ error: "Unable to load answer into history" });
+  }
 
   thougts.set(`${Date.now()}`, ollamaData.message.thinking);
 
@@ -122,47 +104,68 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
 });
 
 router.post("/api/chat/history", async function (req: Request, res: Response) {
-  const sessionUser = (req as any).chat_user as { id?: number } | undefined;
-  const persona_id = req.body.id;
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
 
-  const nameQuery = await pool.query('SELECT name FROM persona WHERE id = $1', [persona_id]);
-  const name = nameQuery.rows.length > 0 ? nameQuery.rows[0].name : null;
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
 
-  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
-  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
+  const persona_id = Number(req.body.id);
+  if (!Number.isInteger(persona_id) || persona_id <= 0) {
+    res.status(400);
+    res.json({ error: "Invalid persona ID" });
+    return;
+  }
 
-  const dbHistoryQuery = await pool.query(`SELECT role, content, created_at FROM (
-        SELECT id, role, content, created_at FROM message
-        WHERE conversation_id = $1
-        ORDER BY id DESC
-        LIMIT 20
-    ) t ORDER BY id;`, [conId]);
+  const name = await getName(persona_id);
 
-  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role === 'user' ? 'you' : name}:${row.created_at}`, row.content]);
+  if (!name) {
+    res.status(404);
+    res.json({ error: "Persona not found" });
+    return;
+  }
+
+  const conId = await getConId(chatUser.id, persona_id);
+
+  const dbHistory = await loadHistory(conId, true, name);
 
   res.json(Array.from(dbHistory));
 });
 
 router.delete("/api/chat/history", async function (req: Request, res: Response) {
-  const persona_id = req.body.chat_user;
-  const sessionUser = (req as any).user as { id?: number } | undefined;
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
 
-  const conIdQuery = await pool.query('SELECT id FROM conversation WHERE user_id = $1 AND persona_id = $2', [sessionUser?.id, persona_id]);
-  let conId = conIdQuery.rows.length > 0 ? conIdQuery.rows[0].id : null;
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
 
-  const dbHistoryQuery = await pool.query(`SELECT role, content, created_at FROM (
-        SELECT id, role, content, created_at FROM message
-        WHERE conversation_id = $1
-        ORDER BY id DESC
-        LIMIT 20
-    ) t ORDER BY id;`, [conId]);
+  const persona_id = Number(req.body.id);
+  if (!Number.isInteger(persona_id) || persona_id <= 0) {
+    res.status(400);
+    res.json({ error: "Invalid persona ID" });
+    return;
+  }
 
-  const dbHistory = dbHistoryQuery.rows.map(row => [`${row.role}:${row.created_at}`, row.content]);
+  const name = await getName(persona_id);
+
+  if (!name) {
+    res.status(404);
+    res.json({ error: "Persona not found" });
+    return;
+  }
+
+  const conId = await getConId(chatUser.id, persona_id);
+
+  const dbHistory = await loadHistory(conId, true, name);
 
   const logPath = path.join(`/app/logs/log${Date.now()}.txt`);
   fs.writeFileSync(logPath, JSON.stringify(Array.from(dbHistory), null, 2) + "\n\r Thoughts: \n\r" + JSON.stringify(Array.from(thougts), null, 2));
 
-  await pool.query('DELETE FROM message WHERE conversation_id IN (SELECT id FROM conversation WHERE persona_id = $1 AND user_id = $2)', [persona_id, sessionUser?.id]);
+  await pool.query('DELETE FROM message WHERE conversation_id IN (SELECT id FROM conversation WHERE persona_id = $1 AND user_id = $2)', [persona_id, chatUser?.id]);
 
   thougts = new Map();
 
@@ -190,7 +193,7 @@ router.post("/api/chat/dms", function (req: Request, res: Response) {
 });
 
 router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
-  const id = req.params.id[0];
+  const id = req.params.id;
 
   pool.query('SELECT id, name, description, is_active FROM persona WHERE id = $1', [id], (err, result) => {
     if (err) {
@@ -212,7 +215,7 @@ router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
 });
 
 router.post("/api/chat/dms/details/:id", function (req: Request, res: Response) {
-  const id = req.params.id[0];
+  const id = req.params.id;
 
   pool.query('SELECT id, job_title, biography, contact_info, timezone FROM persona WHERE id = $1', [id], (err, result) => {
     if (err) {
