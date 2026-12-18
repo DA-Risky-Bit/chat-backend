@@ -7,15 +7,16 @@ import pool from "../config/db.js";
  * @param plainPassword - The candidate plaintext password
  * @returns A promise resolving to `true` if credentials match and user is active
  */
-export async function verifyPassword(email: string, plainPassword: string): Promise<boolean> {
+export async function verifyPassword(email: string, plainPassword: string, uid: number): Promise<boolean> {
     const client = await pool.connect();
     try {
         const result = await client.query(
             `SELECT id
        FROM public.chat_users
        WHERE email = $1
-         AND hashpass = crypt($2, hashpass);`,
-            [email, plainPassword],
+         AND hashpass = $2
+         AND user_id = $3;`,
+            [email, plainPassword, uid],
         );
 
         return result.rows.length > 0;

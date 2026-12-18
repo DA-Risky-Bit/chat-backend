@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import * as userService from "../services/user";
 import { JWT_SECRET, SESSION_MS } from "../config/vars";
+import app from "../app";
 
 const cookieOpts = {
     httpOnly: true,
@@ -24,11 +25,15 @@ const issueSession = (res: Response, user: { id: number; email: string }) => {
 export const login = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const { email, password } = req.body;
+        const app_user = (req as any).user;
+
+        console.log(app_user);
+
         if (!email || !password) {
             return res.status(400).json({ message: "Email and password are required" });
         }
 
-        const isValid = await userService.verifyPassword(email, password);
+        const isValid = await userService.verifyPassword(email, password, app_user.id);
         if (!isValid) {
             return res.status(401).json({ message: "Invalid email or password" });
         }
