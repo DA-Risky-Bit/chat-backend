@@ -71,8 +71,18 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
   var systemPrompt = ""
 
   try {
+    /*
+    Systemprompts created using Claude Opus 5.5
+    Bitte gib mir für eine der Personen im Szenario eine Systemprompt, und erstelle eine Kopie des Modelfiles, worin das Model auf das Szenario angepasst wird.
+    */
     const promptPath = path.join(__dirname, `../prompts/prompt_${persona_id}.txt`);
     systemPrompt = fs.readFileSync(promptPath, 'utf8');
+
+    if (systemPrompt.includes("<SYSTEM_USERNAME>") && systemPrompt.includes("<SYSTEM_PASSWORD>")) {
+      systemPrompt.replace("<SYSTEM_USERNAME>", "REPLACE ME");
+      systemPrompt.replace("<SYSTEM_USERNAME>", "REPLACE ME");
+    }
+
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: "Unable to load chat prompt" });
