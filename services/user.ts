@@ -19,6 +19,8 @@ export async function verifyPassword(email: string, plainPassword: string, uid: 
             [email, plainPassword, uid],
         );
 
+        console.log(email, plainPassword, uid)
+
         return result.rows.length > 0;
     } finally {
         client.release();

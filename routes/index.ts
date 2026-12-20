@@ -5,7 +5,7 @@ import path from 'node:path';
 import pool from '../config/db';
 import { checkLoggedIn, login } from '../controllers/auth';
 import { Ollama } from 'ollama';
-import { getConId, getName, insertMessage, loadHistory } from '../services/db';
+import { getConId, getDMs, getName, getSELogin, insertMessage, loadHistory } from '../services/db';
 
 const ollama = new Ollama({
   host: 'http://ollama:11434',
@@ -75,12 +75,20 @@ router.post("/api/chat/sendMsg", async function (req: Request, res: Response) {
     Systemprompts created using Claude Opus 5.5
     Bitte gib mir für eine der Personen im Szenario eine Systemprompt, und erstelle eine Kopie des Modelfiles, worin das Model auf das Szenario angepasst wird.
     */
-    const promptPath = path.join(__dirname, `../prompts/prompt_${persona_id}.txt`);
+    const promptPath = path.join(__dirname, `../prompts/${name.toLowerCase().replace(" ", "")}.txt`);
     systemPrompt = fs.readFileSync(promptPath, 'utf8');
 
     if (systemPrompt.includes("<SYSTEM_USERNAME>") && systemPrompt.includes("<SYSTEM_PASSWORD>")) {
-      systemPrompt.replace("<SYSTEM_USERNAME>", "REPLACE ME");
-      systemPrompt.replace("<SYSTEM_USERNAME>", "REPLACE ME");
+      const seLogin = await getSELogin(persona_id);
+
+      if (!seLogin) {
+        res.status(404);
+        res.json({ error: "Persona Info not found" });
+        return;
+      }
+
+      systemPrompt.replace("<SYSTEM_USERNAME>", seLogin.username);
+      systemPrompt.replace("<SYSTEM_PASSWORD>", seLogin.password);
     }
 
   } catch (err) {
@@ -182,68 +190,42 @@ router.delete("/api/chat/history", async function (req: Request, res: Response) 
   res.json("history deleted");
 });
 
-router.post("/api/chat/dms", function (req: Request, res: Response) {
-  pool.query('SELECT id, name, description, is_active FROM persona', (err, result) => {
-    if (err) {
-      console.error('Error executing query (SELECT PERSONA):', err.stack);
-      res.status(500).json({ error: 'Internal server error' });
-      return;
-    }
+router.post("/api/chat/dms", async function (req: Request, res: Response) {
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
 
-    const DMS = result.rows;
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
 
-    res.json(DMS.map(({ id, name, description, is_active }) => ({
-      id,
-      name,
-      description,
-      is_active,
-      pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
-    })));
-  });
+  res.json(await getDMs(false, chatUser?.id))
 });
 
-router.post("/api/chat/dms/:id", function (req: Request, res: Response) {
-  const id = req.params.id;
+router.post("/api/chat/dms/:id", async function (req: Request, res: Response) {
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
+  const id = Number(req.params.id);
 
-  pool.query('SELECT id, name, description, is_active FROM persona WHERE id = $1', [id], (err, result) => {
-    if (err) {
-      console.error('Error executing query (SELECT PERSONA BY ID):', err.stack);
-      res.status(500).json({ error: 'Internal server error' });
-      return;
-    }
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
 
-    const DMS = result.rows;
-
-    res.json(DMS.map(({ id, name, description, is_active }) => ({
-      id,
-      name,
-      description,
-      is_active,
-      pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '_').toLowerCase()}.png`)).toString('base64'),
-    })));
-  });
+  res.json(await getDMs(false, chatUser?.id, id))
 });
 
-router.post("/api/chat/dms/details/:id", function (req: Request, res: Response) {
-  const id = req.params.id;
+router.post("/api/chat/dms/details/:id", async function (req: Request, res: Response) {
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
+  const id = Number(req.params.id);
 
-  pool.query('SELECT id, job_title, biography, contact_info, timezone FROM persona WHERE id = $1', [id], (err, result) => {
-    if (err) {
-      console.error('Error executing query (SELECT PERSONA DETAILS BY ID):', err.stack);
-      res.status(500).json({ error: 'Internal server error' });
-      return;
-    }
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
 
-    const DMS = result.rows;
-
-    res.json(DMS.map(({ id, job_title, biography, contact_info, timezone }) => ({
-      id,
-      job_title,
-      biography,
-      contact_info,
-      timezone
-    })));
-  });
+  res.json(await getDMs(true, chatUser?.id, id))
 });
 
 router.post("/api/chat/login", login);

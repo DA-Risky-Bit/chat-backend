@@ -1,4 +1,6 @@
 import pool from "../config/db";
+import fs from 'node:fs';
+import path from 'node:path';
 
 /**
  * Function for getting the conversation ID for a given User and Persona.
@@ -33,6 +35,12 @@ export async function getName(pid: number): Promise<string | null> {
     console.log("personaquery:", nameQuery.rows);
 
     return (nameQuery?.rowCount ?? 0) > 0 ? nameQuery.rows[0].name : null;
+}
+
+export async function getSELogin(pid: number): Promise<{ username: string, password: string } | null> {
+    const seQuery = await pool.query('SELECT se_username, se_password FROM persona WHERE id = $1', [pid]);
+
+    return (seQuery?.rowCount ?? 0) > 0 ? { username: seQuery.rows[0].se_username, password: seQuery.rows[0].se_password } : null;
 }
 
 /**
@@ -85,5 +93,67 @@ export async function loadHistory(cid: number, created_at: boolean, name?: strin
         }
 
         return dbHistoryQuery.rows.map(({ role, content, created_at }) => ({ role: `${role === 'user' ? 'you' : name}:${created_at}`, content }));
+    }
+}
+
+export async function getDMs(detailed: boolean, chat_id: number, id: number | null = null) {
+    if (!chat_id)
+        return null;
+
+    let relevantDMs = [];
+
+    const userQuery = await pool.query('SELECT user_id FROM chat_users WHERE id = $1', [chat_id]);
+
+    if (!userQuery.rows[0].user_id)
+        return null
+
+    const dmQuery = await pool.query('SELECT id, name, description, is_active, job_title, biography, contact_info, timezone, role FROM persona WHERE user_id = $1;', [userQuery.rows[0].user_id]);
+    const roleQuery = await pool.query('SELECT role FROM public.chat_users WHERE id = $1', [chat_id]);
+
+    for (const c of roleQuery.rows[0].role) {
+        for (const dm of dmQuery.rows) {
+            for (const cd of dm.role) {
+                if (c === cd) {
+                    relevantDMs.push(dm);
+                }
+            }
+        }
+    }
+
+    console.log(roleQuery.rows[0].role, relevantDMs);
+
+    if (id) {
+        relevantDMs = relevantDMs.filter(
+            (dm) => Number(dm.id) === id
+        );
+    }
+
+    if (detailed) {
+        return relevantDMs.map(({ id, job_title, biography, contact_info, timezone }: {
+            id: number;
+            job_title: string;
+            biography: string;
+            contact_info: string;
+            timezone: string;
+        }) => ({
+            id,
+            job_title,
+            biography,
+            contact_info,
+            timezone
+        }));
+    } else {
+        return relevantDMs.map(({ id, name, description, is_active }: {
+            id: number;
+            name: string;
+            description: string;
+            is_active: boolean;
+        }) => ({
+            id,
+            name,
+            description,
+            is_active,
+            pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '').toLowerCase()}.png`)).toString('base64'),
+        }));
     }
 }
