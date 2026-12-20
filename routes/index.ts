@@ -3,9 +3,9 @@ import console, { timeStamp, time, log } from 'node:console';
 import fs from 'node:fs';
 import path from 'node:path';
 import pool from '../config/db';
-import { checkLoggedIn, login } from '../controllers/auth';
+import { checkLoggedIn, login, logout } from '../controllers/auth';
 import { Ollama } from 'ollama';
-import { getConId, getDMs, getName, getSELogin, insertMessage, loadHistory } from '../services/db';
+import { getConId, getDMs, getMe, getName, getSELogin, insertMessage, loadHistory } from '../services/db';
 
 const ollama = new Ollama({
   host: 'http://ollama:11434',
@@ -202,6 +202,31 @@ router.post("/api/chat/dms", async function (req: Request, res: Response) {
   res.json(await getDMs(false, chatUser?.id))
 });
 
+// The /me routes must come before the /:id routes, or Express matches "me" as an :id
+router.post("/api/chat/dms/me", async function (req: Request, res: Response) {
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
+
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
+
+  res.json(await getMe(false, chatUser?.id))
+});
+
+router.post("/api/chat/dms/details/me", async function (req: Request, res: Response) {
+  const chatUser = (req as any).chat_user as { id?: number } | undefined;
+
+  if (!chatUser?.id) {
+    res.status(401);
+    res.json({ error: "User ID missing" });
+    return;
+  }
+
+  res.json(await getMe(true, chatUser?.id))
+});
+
 router.post("/api/chat/dms/:id", async function (req: Request, res: Response) {
   const chatUser = (req as any).chat_user as { id?: number } | undefined;
   const id = Number(req.params.id);
@@ -231,5 +256,7 @@ router.post("/api/chat/dms/details/:id", async function (req: Request, res: Resp
 router.post("/api/chat/login", login);
 
 router.get("/api/chat/loggedIn", checkLoggedIn);
+
+router.post("/api/chat/logout", logout);
 
 export default router;

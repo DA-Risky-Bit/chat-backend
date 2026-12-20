@@ -157,3 +157,47 @@ export async function getDMs(detailed: boolean, chat_id: number, id: number | nu
         }));
     }
 }
+
+export async function getMe(detailed: boolean, chat_id: number) {
+    if (!chat_id)
+        return null;
+
+    const userQuery = await pool.query('SELECT user_id FROM chat_users WHERE id = $1', [chat_id]);
+
+    if (!userQuery.rows[0].user_id)
+        return null
+
+    const meQuery = await pool.query('SELECT id, name, description, is_active, job_title, biography, contact_info, timezone, role FROM persona WHERE user_id = $1 AND chat_user_id = $2;', [userQuery.rows[0].user_id, chat_id]);
+    
+    if (!meQuery.rows[0].id)
+        return null
+
+    if (detailed) {
+        return meQuery.rows.map(({ id, job_title, biography, contact_info, timezone }: {
+            id: number;
+            job_title: string;
+            biography: string;
+            contact_info: string;
+            timezone: string;
+        }) => ({
+            id,
+            job_title,
+            biography,
+            contact_info,
+            timezone
+        }));
+    } else {
+        return meQuery.rows.map(({ id, name, description, is_active }: {
+            id: number;
+            name: string;
+            description: string;
+            is_active: boolean;
+        }) => ({
+            id,
+            name,
+            description,
+            is_active,
+            pfp: fs.readFileSync(path.join(__dirname, `../pfp/${name.replace(' ', '').toLowerCase()}.png`)).toString('base64'),
+        }));
+    }
+}

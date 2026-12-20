@@ -51,6 +51,11 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     }
 };
 
+export const logout = (_req: Request, res: Response) => {
+    res.clearCookie("chatty_session", cookieOpts);
+    return res.status(200).json({ message: "logged out" });
+};
+
 export const checkLoggedIn = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const chat_user = (req as any).chat_user;
