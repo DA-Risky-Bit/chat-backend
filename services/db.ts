@@ -107,7 +107,7 @@ export async function getDMs(detailed: boolean, chat_id: number, id: number | nu
     if (!userQuery.rows[0].user_id)
         return null
 
-    const dmQuery = await pool.query('SELECT id, name, description, is_active, job_title, biography, contact_info, timezone, role FROM persona WHERE user_id = $1;', [userQuery.rows[0].user_id]);
+    const dmQuery = await pool.query('SELECT id, name, description, is_active, job_title, biography, contact_info, timezone, role FROM persona WHERE user_id = $1 AND chat_user_id != $2;', [userQuery.rows[0].user_id, chat_id]);
     const roleQuery = await pool.query('SELECT role FROM public.chat_users WHERE id = $1', [chat_id]);
 
     for (const c of roleQuery.rows[0].role) {
